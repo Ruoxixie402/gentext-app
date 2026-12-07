@@ -14,29 +14,29 @@ This is a small class demonstration and not a production RLHF pipeline. The form
 
 From the repository root with Python 3.12:
 
-\`\`\`bash
+```bash
 python -m pip install -r assignment5/requirements-training.txt
-\`\`\`
+```
 
 Initial model and Nectar download require a network connection. Review Nectar's dataset license/terms.
 
 ### Run full experiment
 
-\`\`\`bash
+```bash
 python -m assignment5.train --stage all --dataset nectar --examples 30 --sft-steps 40 --rl-steps 60
-\`\`\`
+```
 
 For a tiny **smoke test only**, using bundled demonstration QA rows:
 
-\`\`\`bash
+```bash
 python -m assignment5.train --stage all --dataset demo --examples 6 --sft-steps 2 --rl-steps 2
-\`\`\`
+```
 
 To use an already fine-tuned Module 9 GPT-2 model, copy a Hugging Face save_pretrained() checkpoint into assignment5/checkpoints/sft and run:
 
-\`\`\`bash
+```bash
 python -m assignment5.train --stage rl --dataset nectar --examples 30 --rl-steps 60
-\`\`\`
+```
 
 Results are written to assignment5/checkpoints/rl/metrics.json with before/after held-out raw completions, format compliance rates, reward averages and the reward trajectory. The trained model and tokenizer are in the same directory.
 
@@ -44,18 +44,18 @@ Results are written to assignment5/checkpoints/rl/metrics.json with before/after
 
 The original API is preserved, and POST **/generate_with_llm** is added. Input:
 
-\`\`\`json
+```json
 {"start_word":"What is reinforcement learning?","length":48}
-\`\`\`
+```
 
 The response contains raw_completion, format_reward and format_correct. The API never adds the format markers itself. If a genuine RL checkpoint is missing, the endpoint returns HTTP 503 with an explanation.
 
 Optional dedicated Docker image:
 
-\`\`\`bash
+```bash
 docker build -f assignment5/Dockerfile -t gentext-assignment5 .
 docker run --rm -p 8000:8000 -v "$PWD/assignment5/checkpoints/rl:/models/rl:ro" -e ASSIGNMENT5_MODEL_DIR=/models/rl gentext-assignment5
-\`\`\`
+```
 
 Navigate to http://localhost:8000/docs and try POST /generate_with_llm.
 
@@ -63,10 +63,10 @@ Navigate to http://localhost:8000/docs and try POST /generate_with_llm.
 
 Install the training requirements and test tools, then run:
 
-\`\`\`bash
+```bash
 python -m pip install pytest fastapi httpx
 python -m pytest tests/test_assignment5.py -q
-\`\`\`
+```
 
 The unit tests validate the reward, token likelihood, gradient propagation, bad inputs and missing-checkpoint handling. These do **not** constitute a verified large-model training run.
 
