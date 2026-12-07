@@ -119,3 +119,10 @@ The repository includes the API source code and the required project configurati
 - `uv.lock`
 - `Dockerfile`
 - `README.md`
+
+
+## Assignment 5 — Post-Training with Reinforcement Learning
+
+The [Assignment 5 folder](assignment5/README.md) contains the GPT-2/Nectar supervised and REINFORCE post-training code, unit tests, an optional inference endpoint, a Dockerfile, and [fully worked theory answers](assignment5/theory_answers.md).
+
+To run the tests, install the extra dependencies listed in `assignment5/requirements-training.txt`. To train a model, follow the directions in the Assignment 5 README. The checkpoint is not committed; without one, `/generate_with_llm` returns HTTP 503 rather than generating fabricated output.
