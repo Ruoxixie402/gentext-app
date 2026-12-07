@@ -1,0 +1,12 @@
+[
+ {"question":"What does API stand for?","answer":"API stands for Application Programming Interface."},
+ {"question":"What is a Docker container?","answer":"A container packages an application with dependencies into a portable runtime."},
+ {"question":"What is a neural network?","answer":"A neural network consists of trainable computational layers."},
+ {"question":"What is a learning rate?","answer":"A learning rate controls the size of parameter updates."},
+ {"question":"What is a validation set?","answer":"A validation set evaluates performance on data not used for model fitting."},
+ {"question":"What is a language model?","answer":"A language model predicts probabilities of token sequences."},
+ {"question":"What is reinforcement learning?","answer":"Reinforcement learning trains a policy to maximize expected reward."},
+ {"question":"What is a tokenizer?","answer":"A tokenizer maps text into discrete model input tokens."},
+ {"question":"What is overfitting?","answer":"Overfitting occurs when a model memorizes training details and generalizes poorly."},
+ {"question":"What does Q-learning estimate?","answer":"Q-learning estimates discounted action values in each state."}
+]

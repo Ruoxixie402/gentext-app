@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from app.bigram_model import BigramModel
+from app.assignment5_api import router as assignment5_router
 from contextlib import asynccontextmanager
 import spacy
 from fastapi import Query, Request
@@ -18,6 +19,9 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+# Assignment 5 inference is lazy: existing API remains usable without PyTorch.
+app.include_router(assignment5_router)
 
 corpus = [
     "The Count of Monte Cristo is a novel written by Alexandre Dumas.",
