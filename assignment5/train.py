@@ -119,15 +119,6 @@ def evaluate(model, tokenizer, questions, device, max_input, max_new):
                 full_format_rate=sum(x["reward"] >= 0.999 for x in samples)/len(samples),
                 samples=samples)
 
-def exploration_reward(text):
-    """Dense training-only shaping; evaluation still uses format_reward."""
-    candidate = text.strip()
-    prefix = max(i for i in range(len(START_MARKER)+1)
-                 if candidate.startswith(START_MARKER[:i]))
-    suffix = max(i for i in range(len(END_MARKER)+1)
-                 if candidate.endswith(END_MARKER[:i]))
-    return format_reward(text) + 0.3 * prefix / len(START_MARKER) + 0.3 * suffix / len(END_MARKER)
-
 def post_train(policy, reference, tokenizer, questions, device, steps, lr,
                kl_weight, max_input, max_new):
     reference.eval()
@@ -144,7 +135,7 @@ def post_train(policy, reference, tokenizer, questions, device, steps, lr,
                 top_k=0, top_p=1.0, temperature=1.0, num_return_sequences=8,
                 pad_token_id=tokenizer.eos_token_id)
         texts = tokenizer.batch_decode(tokens[:, length:], skip_special_tokens=True)
-        rewards = torch.tensor([exploration_reward(t) for t in texts], device=device)
+        rewards = torch.tensor([format_reward(t) for t in texts], device=device)
         mask = completion_mask(tokens[:, length:], tokenizer.eos_token_id)
         logp = completion_log_probability(policy, tokens, length, mask)
         with torch.no_grad():
@@ -154,7 +145,7 @@ def post_train(policy, reference, tokenizer, questions, device, steps, lr,
         loss.backward()
         torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
         optimizer.step()
-        history.append(sum(format_reward(t) for t in texts) / len(texts))
+        history.append(float(rewards.mean()))
         if (index+1) % 10 == 0:
             print(f"RL {index+1}/{steps}: mean reward {history[-1]:.3f}", flush=True)
     return history
@@ -167,13 +158,13 @@ def main():
     parser.add_argument("--sft-dir", default="assignment5/checkpoints/sft")
     parser.add_argument("--rl-dir", default="assignment5/checkpoints/rl")
     parser.add_argument("--examples", type=int, default=400)
-    parser.add_argument("--format-share", type=float, default=0.0)
+    parser.add_argument("--format-share", type=float, default=0.2)
     parser.add_argument("--test-examples", type=int, default=20)
-    parser.add_argument("--sft-steps", type=int, default=400)
-    parser.add_argument("--rl-steps", type=int, default=500)
-    parser.add_argument("--sft-lr", type=float, default=5e-5)
-    parser.add_argument("--rl-lr", type=float, default=5e-5)
-    parser.add_argument("--kl-weight", type=float, default=0.005)
+    parser.add_argument("--sft-steps", type=int, default=800)
+    parser.add_argument("--rl-steps", type=int, default=200)
+    parser.add_argument("--sft-lr", type=float, default=2e-5)
+    parser.add_argument("--rl-lr", type=float, default=1e-5)
+    parser.add_argument("--kl-weight", type=float, default=0.02)
     parser.add_argument("--max-input", type=int, default=128)
     parser.add_argument("--max-new", type=int, default=64)
     parser.add_argument("--max-tokens", type=int, default=256)
@@ -198,7 +189,6 @@ def main():
                                   args.sft_steps, args.sft_lr, args.max_tokens, args.format_share)
         sft_dir.mkdir(parents=True, exist_ok=True)
         policy.save_pretrained(sft_dir)
-        (sft_dir/"training_config.json").write_text(json.dumps(vars(args), indent=2))
         tokenizer.save_pretrained(sft_dir)
         (sft_dir/"sft_loss.json").write_text(json.dumps(losses))
         if args.stage == "sft":
