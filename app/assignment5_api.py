@@ -24,7 +24,7 @@ def load_rl_checkpoint():
     except ImportError as error:
         raise RuntimeError("Install assignment5/requirements-training.txt") from error
     tokenizer = AutoTokenizer.from_pretrained(directory)
-    model = AutoModelForCausalLM.from_pretrained(directory).eval()
+    model = AutoModelForCausalLM.from_pretrained(directory, torch_dtype=__import__('torch').float32).eval()
     return model, tokenizer
 
 @router.post("/generate_with_llm")
