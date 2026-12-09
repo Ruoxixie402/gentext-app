@@ -45,5 +45,5 @@ def generate_with_llm(request: LLMRequest):
     raw_completion = tokenizer.decode(ids[0, encoded["input_ids"].shape[1]:],
                                        skip_special_tokens=True)
     score = format_reward(raw_completion)
-    return {"question": request.start_word, "raw_completion": raw_completion,
+    return {"question": request.start_word, "generated_text": raw_completion, "raw_completion": raw_completion,
             "format_reward": score, "format_correct": score == 1.0}
