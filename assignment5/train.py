@@ -17,7 +17,14 @@ MODEL_ID = "openai-community/gpt2"
 HELD_OUT = [
     "What is gradient descent?",
     "Why should we split data into training and validation sets?",
-    "What does regularization do?"
+    "What does regularization do?",
+    "What is a neural network?",
+    "Why is data normalization useful?",
+    "What is overfitting?",
+    "What is a probability distribution?",
+    "What is supervised learning?",
+    "How does cross-validation work?",
+    "What is a loss function?"
 ]
 
 def load_qa(dataset, limit, seed):
@@ -49,7 +56,7 @@ def prompt_for(question):
 
 def completion_for(answer):
     """Supervised target, never a postprocessing wrapper at inference."""
-    return f"{START_MARKER} {answer.strip()} {END_MARKER}"
+    return answer.strip()
 
 def model_and_tokenizer(source, device):
     """Load a pretrained or previously saved Hugging Face causal language model."""
@@ -70,7 +77,7 @@ def supervised_train(model, tokenizer, data, device, steps, lr, max_tokens):
         item = data[index % len(data)]
         question_ids = tokenizer.encode(prompt_for(item["question"]), add_special_tokens=False)[:max_tokens//2]
         answer_ids = tokenizer.encode(completion_for(item["answer"]), add_special_tokens=False)
-        answer_ids = (answer_ids + [tokenizer.eos_token_id])[:max_tokens-len(question_ids)]
+        answer_ids = answer_ids[:max_tokens-len(question_ids)-1] + [tokenizer.eos_token_id]
         ids = torch.tensor([question_ids + answer_ids], device=device)
         labels = torch.tensor([[-100]*len(question_ids) + answer_ids], device=device)
         optimizer.zero_grad(set_to_none=True)
@@ -90,7 +97,7 @@ def generate_raw(model, tokenizer, question, device, max_input, max_new, sample=
     params = dict(input_ids=ids, max_new_tokens=max_new, do_sample=sample,
                   pad_token_id=tokenizer.eos_token_id)
     if sample:
-        params.update(top_p=0.95, temperature=1.0)
+        params.update(top_p=1.0, top_k=0, temperature=1.0)
     model.eval()
     with torch.no_grad():
         sequence = model.generate(**params)
@@ -122,7 +129,7 @@ def post_train(policy, reference, tokenizer, questions, device, steps, lr,
         tokens, prompt_length, raw = generate_raw(policy, tokenizer, question, device,
                                                    max_input, max_new, sample=True)
         reward = format_reward(raw)
-        policy.train()
+        policy.eval()  # Match sampling distribution; gradients remain enabled.
         optimizer.zero_grad(set_to_none=True)
         policy_logp = completion_log_probability(policy, tokens, prompt_length)
         with torch.no_grad():
