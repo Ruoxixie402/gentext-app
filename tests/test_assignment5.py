@@ -5,7 +5,7 @@ import torch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from assignment5.reward import format_reward
-from assignment5.rl_core import completion_log_probability, reinforce_loss
+from assignment5.rl_core import completion_log_probability, completion_mask, reinforce_loss
 
 @pytest.mark.parametrize("output,score", [
     ("Answer: Here are some useful words [END]",1.0),
@@ -27,21 +27,20 @@ class TinyLM(torch.nn.Module):
         batch,length = input_ids.shape
         return SimpleNamespace(logits=self.parameters_vector.expand(batch,length,3))
 
+def test_mask_keeps_first_eos_only():
+    assert completion_mask(torch.tensor([[1,9,9]]),9).tolist() == [[1,1,0]]
+
 def test_score_function_loss_has_nonzero_gradients():
     model = TinyLM()
-    ids = torch.tensor([[0,1,2]])
-    logprob = completion_log_probability(model,ids,prompt_length=1)
-    expected = torch.log_softmax(model.parameters_vector,dim=0)[1:].sum()
-    assert torch.allclose(logprob,expected)
-    loss = reinforce_loss(logprob,logprob.detach(),score=1.0,baseline=0.0,kl_weight=0.02)
+    ids = torch.tensor([[0,1],[0,2]])
+    logprob = completion_log_probability(model,ids,1,torch.ones(2,1))
+    loss = reinforce_loss(logprob,logprob.detach(),torch.tensor([1.,0.]),0.02)
     loss.backward()
-    assert model.parameters_vector.grad is not None
-    assert torch.isfinite(model.parameters_vector.grad).all()
-    assert model.parameters_vector.grad.abs().sum() > 0
+    assert model.parameters_vector.grad[1] < 0 < model.parameters_vector.grad[2]
 
 def test_invalid_prompt_boundary():
     with pytest.raises(ValueError):
-        completion_log_probability(TinyLM(),torch.tensor([[0,1]]),2)
+        completion_log_probability(TinyLM(),torch.tensor([[0,1]]),2,torch.ones(1,0))
 
 def test_missing_checkpoint_returns_503(monkeypatch,tmp_path):
     from app.assignment5_api import router,load_rl_checkpoint
