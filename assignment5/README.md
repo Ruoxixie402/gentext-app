@@ -8,6 +8,14 @@ The target response format is `Answer: [response content] [END]`. The reward ass
 
 ### Training and evaluation
 
+Prefer the original Module 9 checkpoint. Copy its Hugging Face model and tokenizer files into `assignment5/checkpoints/sft`, then run:
+
+```bash
+python -m assignment5.train --stage rl --dataset nectar --examples 30 --rl-steps 60
+```
+
+If that checkpoint is unavailable, the following command reconstructs the Module 9 QA fine-tuning workflow before RL. This is not proof of original checkpoint provenance. SFT targets are plain answers; RL rewards the requested format.
+
 Run from the repository root using Python 3.12:
 
 ```bash
@@ -34,7 +42,16 @@ Example request:
 {"start_word": "What is reinforcement learning?", "length": 48}
 ```
 
-The endpoint returns the generated response, format reward, and format compliance indicator. A trained checkpoint is required.
+The endpoint returns `generated_text` (Module 9 compatibility), `raw_completion`, `format_reward`, and `format_correct`. A trained checkpoint is required. No format markers are injected after generation.
+
+Verify the running container with:
+
+```bash
+curl -f http://localhost:8000/health
+curl -f -X POST http://localhost:8000/generate_with_llm -H 'Content-Type: application/json' -d '{"start_word":"What is reinforcement learning?","length":48}'
+```
+
+Retain the actual response and `assignment5/checkpoints/rl/metrics.json` for submission. The checkpoint must be supplied to the instructor or recreated using the commands above; it is not included in Git. Docker startup alone does not verify inference.
 
 ### Tests
 
