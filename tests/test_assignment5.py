@@ -10,9 +10,10 @@ from assignment5.rl_core import completion_log_probability, reinforce_loss
 @pytest.mark.parametrize("output,score", [
     ("Answer: Here are some useful words [END]",1.0),
     ("Answer: Short [END]",0.8),
-    ("Answer: missing closing marker",0.4),
+    ("Answer: missing closing marker",0.6),
     ("missing prefix [END]",0.4),
     ("not formatted",0.0),
+    ("three content words",0.2),
 ])
 def test_reward(output,score):
     assert format_reward(output) == pytest.approx(score)
