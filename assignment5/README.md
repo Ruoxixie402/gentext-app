@@ -1,70 +1,18 @@
-# Assignment 5 — Reinforcement Learning Post-Training
+# Assignment 5 — RL post-training
 
-## Part 1: Practice
+Open [Colab training notebook](https://colab.research.google.com/github/Ruoxixie402/gentext-app/blob/main/assignment5/train_colab.ipynb), select T4 GPU and run all. Prefer the original Module 9 checkpoint using `--stage rl --sft-dir PATH`; otherwise the notebook reconstructs GPT-2 SFT on Nectar with 20% formatted examples before RL. The batched REINFORCE stage uses eight samples, a batch baseline and KL cost. Held-out greedy evaluation and reward history are saved in metrics.json. Format reward does not measure factual accuracy.
 
-GPT-2 is supervised fine-tuned on the Nectar question-answer dataset and post-trained using REINFORCE with a KL penalty against the frozen supervised model.
-
-The target response format is `Answer: [response content] [END]`. The reward assigns 0.4 to the opening marker, 0.4 to the closing marker, and 0.2 to a body containing at least three words.
-
-### Training and evaluation
-
-Prefer the original Module 9 checkpoint. Copy its Hugging Face model and tokenizer files into `assignment5/checkpoints/sft`, then run:
+After training, upload rl_model.zip to the GitHub release tagged assignment5-model. The root Dockerfile downloads this asset at build time.
 
 ```bash
-python -m assignment5.train --stage rl --dataset nectar --examples 30 --rl-steps 60
+docker build -t gentext-app .
+docker run --rm -p 8000:8000 gentext-app
 ```
-
-If that checkpoint is unavailable, the following command reconstructs the Module 9 QA fine-tuning workflow before RL. This is not proof of original checkpoint provenance. SFT targets are plain answers; RL rewards the requested format.
-
-Run from the repository root using Python 3.12:
 
 ```bash
-python -m pip install -r assignment5/requirements-training.txt
-python -m assignment5.train --stage all --dataset nectar --examples 30 --sft-steps 40 --rl-steps 60
+curl -f -X POST http://localhost:8000/generate_with_llm -H 'Content-Type: application/json' -d '{"start_word":"What is a neural network?","length":64}'
 ```
 
-The script saves the trained model and evaluation metrics in `assignment5/checkpoints/rl/`. Evaluation compares format compliance and average reward before and after RL training. The full training run and its results have not yet been verified.
+Before the release exists, build with `--build-arg DOWNLOAD_MODEL=0` and mount the actual checkpoint at /models/rl. No trained model is bundled in Git. Training and inference must be verified before claiming success.
 
-### API and Docker
-
-After training, run:
-
-```bash
-docker build -f assignment5/Dockerfile -t gentext-assignment5 .
-docker run --rm -p 8000:8000 -v "$PWD/assignment5/checkpoints/rl:/models/rl:ro" gentext-assignment5
-```
-
-Open http://localhost:8000/docs and select `POST /generate_with_llm`.
-
-Example request:
-
-```json
-{"start_word": "What is reinforcement learning?", "length": 48}
-```
-
-The endpoint returns `generated_text` (Module 9 compatibility), `raw_completion`, `format_reward`, and `format_correct`. A trained checkpoint is required. No format markers are injected after generation.
-
-Verify the running container with:
-
-```bash
-curl -f http://localhost:8000/health
-curl -f -X POST http://localhost:8000/generate_with_llm -H 'Content-Type: application/json' -d '{"start_word":"What is reinforcement learning?","length":48}'
-```
-
-Retain the actual response and `assignment5/checkpoints/rl/metrics.json` for submission. The checkpoint must be supplied to the instructor or recreated using the commands above; it is not included in Git. Docker startup alone does not verify inference.
-
-### Tests
-
-```bash
-python -m pip install pytest fastapi httpx
-python -m pytest tests/test_assignment5.py -q
-```
-
-## Part 2: Theory
-
-[Reinforcement learning theory solutions](theory_answers.md)
-
-## References
-
-- [GPT-2](https://huggingface.co/openai-community/gpt2)
-- [Nectar dataset](https://huggingface.co/datasets/berkeley-nest/Nectar)
+[Theory answers](theory_answers.md)
