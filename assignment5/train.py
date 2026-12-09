@@ -11,7 +11,8 @@ from pathlib import Path
 
 import torch
 from assignment5.reward import START_MARKER, END_MARKER, format_reward
-from assignment5.rl_core import completion_log_probability, reinforce_loss
+from assignment5.rl_core import completion_log_probability, completion_mask, reinforce_loss
+from assignment5.data import load_nectar
 
 MODEL_ID = "openai-community/gpt2"
 HELD_OUT = [
@@ -68,7 +69,7 @@ def model_and_tokenizer(source, device):
     model.config.pad_token_id = tokenizer.pad_token_id
     return model, tokenizer
 
-def supervised_train(model, tokenizer, data, device, steps, lr, max_tokens):
+def supervised_train(model, tokenizer, data, device, steps, lr, max_tokens, format_share):
     """Causal LM loss masks question prompt; only answer tokens are trained."""
     model.train()
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
@@ -76,7 +77,10 @@ def supervised_train(model, tokenizer, data, device, steps, lr, max_tokens):
     for index in range(steps):
         item = data[index % len(data)]
         question_ids = tokenizer.encode(prompt_for(item["question"]), add_special_tokens=False)[:max_tokens//2]
-        answer_ids = tokenizer.encode(completion_for(item["answer"]), add_special_tokens=False)
+        answer = completion_for(item["answer"])
+        if random.random() < format_share:
+            answer = f"{START_MARKER} {answer} {END_MARKER}"
+        answer_ids = tokenizer.encode(answer, add_special_tokens=False)
         answer_ids = answer_ids[:max_tokens-len(question_ids)-1] + [tokenizer.eos_token_id]
         ids = torch.tensor([question_ids + answer_ids], device=device)
         labels = torch.tensor([[-100]*len(question_ids) + answer_ids], device=device)
@@ -117,33 +121,34 @@ def evaluate(model, tokenizer, questions, device, max_input, max_new):
 
 def post_train(policy, reference, tokenizer, questions, device, steps, lr,
                kl_weight, max_input, max_new):
-    """REINFORCE: sample policy tokens, compute log probabilities, update weights."""
     reference.eval()
-    for param in reference.parameters():
-        param.requires_grad_(False)
+    policy.eval()
     optimizer = torch.optim.AdamW(policy.parameters(), lr=lr)
-    baseline = 0.0
-    metrics = []
+    history = []
     for index in range(steps):
-        question = questions[index % len(questions)]
-        tokens, prompt_length, raw = generate_raw(policy, tokenizer, question, device,
-                                                   max_input, max_new, sample=True)
-        reward = format_reward(raw)
-        policy.eval()  # Match sampling distribution; gradients remain enabled.
-        optimizer.zero_grad(set_to_none=True)
-        policy_logp = completion_log_probability(policy, tokens, prompt_length)
+        question = random.choice(questions)
+        prompt = tokenizer(prompt_for(question), return_tensors="pt", truncation=True,
+                           max_length=max_input).to(device)
+        length = prompt["input_ids"].shape[1]
         with torch.no_grad():
-            reference_logp = completion_log_probability(reference, tokens, prompt_length)
-        loss = reinforce_loss(policy_logp, reference_logp, reward, baseline, kl_weight)
+            tokens = policy.generate(**prompt, max_new_tokens=max_new, do_sample=True,
+                top_k=0, top_p=1.0, temperature=1.0, num_return_sequences=8,
+                pad_token_id=tokenizer.eos_token_id)
+        texts = tokenizer.batch_decode(tokens[:, length:], skip_special_tokens=True)
+        rewards = torch.tensor([format_reward(t) for t in texts], device=device)
+        mask = completion_mask(tokens[:, length:], tokenizer.eos_token_id)
+        logp = completion_log_probability(policy, tokens, length, mask)
+        with torch.no_grad():
+            ref = completion_log_probability(reference, tokens, length, mask)
+        loss = reinforce_loss(logp, ref, rewards, kl_weight)
+        optimizer.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
         optimizer.step()
-        baseline = 0.9*baseline + 0.1*reward
-        metrics.append(dict(step=index+1, reward=reward, baseline=baseline,
-                            loss=float(loss.detach())))
-        if index == 0 or (index+1) % 10 == 0 or index+1 == steps:
-            print(f"RL {index+1}/{steps}: format reward {reward:.2f}", flush=True)
-    return metrics
+        history.append(float(rewards.mean()))
+        if (index+1) % 10 == 0:
+            print(f"RL {index+1}/{steps}: mean reward {history[-1]:.3f}", flush=True)
+    return history
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -152,14 +157,16 @@ def main():
     parser.add_argument("--base-model", default=MODEL_ID)
     parser.add_argument("--sft-dir", default="assignment5/checkpoints/sft")
     parser.add_argument("--rl-dir", default="assignment5/checkpoints/rl")
-    parser.add_argument("--examples", type=int, default=30)
-    parser.add_argument("--sft-steps", type=int, default=40)
-    parser.add_argument("--rl-steps", type=int, default=60)
+    parser.add_argument("--examples", type=int, default=400)
+    parser.add_argument("--format-share", type=float, default=0.2)
+    parser.add_argument("--test-examples", type=int, default=20)
+    parser.add_argument("--sft-steps", type=int, default=800)
+    parser.add_argument("--rl-steps", type=int, default=200)
     parser.add_argument("--sft-lr", type=float, default=2e-5)
-    parser.add_argument("--rl-lr", type=float, default=3e-6)
+    parser.add_argument("--rl-lr", type=float, default=1e-5)
     parser.add_argument("--kl-weight", type=float, default=0.02)
     parser.add_argument("--max-input", type=int, default=128)
-    parser.add_argument("--max-new", type=int, default=48)
+    parser.add_argument("--max-new", type=int, default=64)
     parser.add_argument("--max-tokens", type=int, default=256)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
@@ -174,11 +181,12 @@ def main():
                           else "cpu")
     print("Using device", device)
     sft_dir, rl_dir = Path(args.sft_dir), Path(args.rl_dir)
+    data, held_out = load_nectar(args.examples, args.test_examples, args.seed) if args.dataset == "nectar" else (load_qa(args.dataset, args.examples, args.seed), [{"question": q} for q in HELD_OUT])
+    test_questions = [r["question"] for r in held_out]
     if args.stage in ("sft","all"):
-        data = load_qa(args.dataset, args.examples, args.seed)
         policy, tokenizer = model_and_tokenizer(args.base_model, device)
         losses = supervised_train(policy, tokenizer, data, device,
-                                  args.sft_steps, args.sft_lr, args.max_tokens)
+                                  args.sft_steps, args.sft_lr, args.max_tokens, args.format_share)
         sft_dir.mkdir(parents=True, exist_ok=True)
         policy.save_pretrained(sft_dir)
         tokenizer.save_pretrained(sft_dir)
@@ -191,18 +199,18 @@ def main():
             raise FileNotFoundError(f"Module 9 fine-tuned checkpoint missing: {sft_dir}")
         policy, tokenizer = model_and_tokenizer(str(sft_dir), device)
     if args.stage == "evaluate":
-        print(json.dumps(evaluate(policy, tokenizer, HELD_OUT, device,
+        print(json.dumps(evaluate(policy, tokenizer, test_questions, device,
                                   args.max_input, args.max_new), indent=2))
         return
-    questions = [r["question"] for r in load_qa(args.dataset, args.examples, args.seed)]
-    before = evaluate(policy, tokenizer, HELD_OUT, device, args.max_input, args.max_new)
+    questions = [r["question"] for r in data]
+    before = evaluate(policy, tokenizer, test_questions, device, args.max_input, args.max_new)
     reference, _ = model_and_tokenizer(str(sft_dir), device)
     history = post_train(policy, reference, tokenizer, questions, device,
                          args.rl_steps, args.rl_lr, args.kl_weight,
                          args.max_input, args.max_new)
-    after = evaluate(policy, tokenizer, HELD_OUT, device, args.max_input, args.max_new)
+    after = evaluate(policy, tokenizer, test_questions, device, args.max_input, args.max_new)
     rl_dir.mkdir(parents=True, exist_ok=True)
-    policy.save_pretrained(rl_dir)
+    policy.half().save_pretrained(rl_dir)
     tokenizer.save_pretrained(rl_dir)
     (rl_dir/"metrics.json").write_text(json.dumps(
         {"configuration":vars(args),"before":before,"after":after,"rl_history":history},
